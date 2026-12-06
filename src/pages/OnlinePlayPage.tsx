@@ -6,7 +6,10 @@ import {
   Button,
   Alert,
   Chip,
+  IconButton,
+  Tooltip,
 } from '@mui/material';
+import SwapVertIcon from '@mui/icons-material/SwapVert';
 import { Chess } from 'chess.js';
 import { useNavigate } from 'react-router-dom';
 import ChessBoard from '../components/chess/ChessBoard';
@@ -19,6 +22,8 @@ import {
   controlBarPaperSx,
   controlBarRowSx,
   controlBarTitleSx,
+  controlIconButtonSx,
+  controlIconSx,
   controlOutlinedButtonSx,
 } from '../components/chess/controlBarStyles';
 import OnlineLobby from '../features/onlinePlay/OnlineLobby';
@@ -26,6 +31,7 @@ import PlayerStrip from '../features/onlinePlay/PlayerStrip';
 import ConfirmActionDialog from '../features/onlinePlay/ConfirmActionDialog';
 import {
   DISCONNECT_TIMEOUT_S,
+  boardFlippedForColor,
   getCapturedCounts,
   getResultText,
   isPlayersTurn,
@@ -38,7 +44,7 @@ import { useSocket } from '../hooks/useSocket';
 import { usePremoveQueue } from '../hooks/usePremoveQueue';
 import { useAppSelector, useAppDispatch } from '../hooks/useStore';
 import { useActiveGameSession } from '../hooks/useActiveGameSession';
-import { setFen, moveMade, gameOver, setStatus, resetGame, setFlipped, setLastMove } from '../features/game/gameSlice';
+import { setFen, moveMade, gameOver, setStatus, resetGame, setFlipped, flipBoard, setLastMove } from '../features/game/gameSlice';
 import type { PieceColor, PieceType } from '../types/chess';
 
 const OnlinePlayPage: React.FC = () => {
@@ -47,7 +53,6 @@ const OnlinePlayPage: React.FC = () => {
   const dispatch = useAppDispatch();
   const { isAuthenticated, user } = useAppSelector((s) => s.auth);
   const settings = useAppSelector((s) => s.settings.data);
-  const defaultBoardFlipped = settings.boardFlipped === true;
   const defaultSelectedTC = resolveDefaultTimeControl(settings.defaultTimeControl);
   const defaultPreferredColor = resolvePreferredColor(settings.preferredColor);
 
@@ -179,12 +184,12 @@ const OnlinePlayPage: React.FC = () => {
     };
   }, [dispatch]);
 
-  // Set board orientation based on assigned color (not a toggle)
+  // Own pieces at the bottom when a game starts; Flip Board can override after that.
   useEffect(() => {
     if (onlineGame.yourColor) {
-      dispatch(setFlipped(defaultBoardFlipped ? onlineGame.yourColor === 'white' : onlineGame.yourColor === 'black'));
+      dispatch(setFlipped(boardFlippedForColor(onlineGame.yourColor)));
     }
-  }, [defaultBoardFlipped, dispatch, onlineGame.yourColor]);
+  }, [dispatch, onlineGame.gameId, onlineGame.yourColor]);
 
   // Game ended
   useEffect(() => {
@@ -385,6 +390,11 @@ const OnlinePlayPage: React.FC = () => {
               Controls
             </Typography>
             <Box sx={controlBarRowSx}>
+              <Tooltip title="Flip Board">
+                <IconButton aria-label="Flip board" onClick={() => dispatch(flipBoard())} sx={controlIconButtonSx}>
+                  <SwapVertIcon sx={controlIconSx} />
+                </IconButton>
+              </Tooltip>
               {!gameEnded && (
                 <>
                   <Button

@@ -46,6 +46,11 @@ export function getActiveColorFromFen(fen: string): PieceColor {
   return fen.split(' ')[1] === 'b' ? 'b' : 'w';
 }
 
+/** Own pieces at the bottom: white sits on rank 1, black is flipped. */
+export function boardFlippedForColor(yourColor?: 'white' | 'black' | null): boolean {
+  return yourColor === 'black';
+}
+
 export function isPlayersTurn(fen: string, yourColor?: 'white' | 'black' | null): boolean {
   if (!yourColor) return false;
   const active = getActiveColorFromFen(fen);

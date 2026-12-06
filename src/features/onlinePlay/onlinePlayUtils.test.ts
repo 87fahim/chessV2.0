@@ -4,6 +4,7 @@ import {
   getActiveColorFromFen,
   getCapturedCounts,
   getResultText,
+  boardFlippedForColor,
   isPlayersTurn,
   resolveDefaultTimeControl,
   resolvePreferredColor,
@@ -61,6 +62,18 @@ describe('getActiveColorFromFen', () => {
   it('reads the active color from the FEN', () => {
     expect(getActiveColorFromFen(STARTING_FEN)).toBe('w');
     expect(getActiveColorFromFen('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1')).toBe('b');
+  });
+});
+
+describe('boardFlippedForColor', () => {
+  it('puts white at the bottom and black at the bottom when playing black', () => {
+    expect(boardFlippedForColor('white')).toBe(false);
+    expect(boardFlippedForColor('black')).toBe(true);
+  });
+
+  it('does not flip when color is not assigned yet', () => {
+    expect(boardFlippedForColor(null)).toBe(false);
+    expect(boardFlippedForColor(undefined)).toBe(false);
   });
 });
 
