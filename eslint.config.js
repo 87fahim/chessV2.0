@@ -12,13 +12,6 @@ export default defineConfig([
     'server/**',
     '.github/**',
     'docs/**',
-    // Nested Ludo app: keep client UI linted; ignore its own server/tooling.
-    'src/ludo/server/**',
-    'src/ludo/dist-server/**',
-    'src/ludo/node_modules/**',
-    'src/ludo/vite.config.ts',
-    'src/ludo/eslint.config.js',
-    'src/ludo/src/main.tsx',
   ]),
   {
     files: ['src/**/*.{ts,tsx}', 'shared/**/*.{ts,tsx}'],
@@ -34,13 +27,6 @@ export default defineConfig([
     languageOptions: {
       ecmaVersion: 2020,
       globals: globals.browser,
-    },
-  },
-  // Vendored Ludo client uses localStorage hydrate / repair effects that trip this rule.
-  {
-    files: ['src/ludo/src/**/*.{ts,tsx}'],
-    rules: {
-      'react-hooks/set-state-in-effect': 'off',
     },
   },
 ])
