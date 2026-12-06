@@ -43,12 +43,20 @@ const MOBILE_APP_BAR_HEIGHT = 48;
 
 const APP_TITLE = __APP_LABEL__ ? `ChessV2:${__APP_LABEL__}` : 'ChessV2';
 
-const NAV_ITEMS = [
+type NavItem = {
+  label: string;
+  icon: React.ReactNode;
+  path?: string;
+  href?: string;
+  authOnly?: boolean;
+};
+
+const NAV_ITEMS: NavItem[] = [
   { label: 'Home', icon: <HomeIcon />, path: '/' },
   { label: 'VS Computer', icon: <SportsEsportsIcon />, path: '/play' },
   { label: 'Online Play', icon: <WifiIcon />, path: '/online', authOnly: true },
   { label: 'Practice', icon: <SchoolIcon />, path: '/practice' },
-  { label: 'Ludo', icon: <CasinoIcon />, path: '/ludo' },
+  { label: 'Ludo', icon: <CasinoIcon />, href: '/ludo/' },
   { label: 'Next Best Move', icon: <TipsAndUpdatesIcon />, path: '/analysis' },
   { label: 'Profile', icon: <PersonIcon />, path: '/profile', authOnly: true },
   { label: 'Social', icon: <PersonIcon />, path: '/social', authOnly: true },
@@ -118,6 +126,16 @@ const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
     navigate(path);
   };
 
+  const handleNavItem = (item: NavItem) => {
+    if (item.href) {
+      window.location.assign(item.href);
+      return;
+    }
+    if (item.path) {
+      navigate(item.path);
+    }
+  };
+
   const handleLogout = () => {
     dispatch(logout()).then(() => navigate('/'));
   };
@@ -139,9 +157,9 @@ const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
       <List sx={{ flex: 1, pt: 0 }}>
         {visibleNav.map((item) => (
           <ListItemButton
-            key={item.path}
-            selected={location.pathname === item.path}
-            onClick={() => handleNav(item.path)}
+            key={item.href ?? item.path}
+            selected={Boolean(item.path) && location.pathname === item.path}
+            onClick={() => handleNavItem(item)}
             sx={{
               mx: 1,
               borderRadius: 1,
