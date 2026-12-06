@@ -18,3 +18,13 @@ export function writeSessionSidebarExpanded(expanded: boolean): void {
     // Ignore quota / private-mode failures.
   }
 }
+
+/** Wide screens follow the saved choice; narrow screens stay closed until the user opens them. */
+export function resolveSidebarOpen(
+  isWide: boolean,
+  userPref: boolean | null,
+  openedWhileNarrow: boolean,
+): boolean {
+  if (!isWide) return openedWhileNarrow;
+  return userPref ?? true;
+}
