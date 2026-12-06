@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Box,
   Drawer,
@@ -36,7 +36,7 @@ import { useAppSelector, useAppDispatch } from '../../hooks/useStore';
 import { logout } from '../../features/auth/authSlice';
 import { saveSettings } from '../../features/settings/settingsSlice';
 import { AppChromeProvider, DRAWER_WIDTH } from './AppChromeContext';
-import { readSessionSidebarExpanded, writeSessionSidebarExpanded } from './sidebarPref';
+import { readSessionSidebarExpanded, resolveSidebarOpen, writeSessionSidebarExpanded } from './sidebarPref';
 
 const PERMANENT_DRAWER_MIN_WIDTH = 1536;
 const MOBILE_APP_BAR_HEIGHT = 48;
@@ -63,8 +63,10 @@ interface AppLayoutProps {
 
 const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
   const theme = useTheme();
-  const wideDefault = !useMediaQuery(`(max-width:${PERMANENT_DRAWER_MIN_WIDTH - 0.05}px)`, { noSsr: true });
+  const isWide = !useMediaQuery(`(max-width:${PERMANENT_DRAWER_MIN_WIDTH - 0.05}px)`, { noSsr: true });
   const [override, setOverride] = useState<boolean | null>(() => readSessionSidebarExpanded());
+  const [openedWhileNarrow, setOpenedWhileNarrow] = useState(false);
+  const prevWideRef = useRef(isWide);
   const navigate = useNavigate();
   const location = useLocation();
   const dispatch = useAppDispatch();
@@ -73,13 +75,21 @@ const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
   const storedSidebarExpanded = useAppSelector((s) => s.settings.data.sidebarExpanded);
 
   const persistForAccount = isAuthenticated && !isGuest;
-  const sidebarOpen = override ?? wideDefault;
+  const sidebarOpen = resolveSidebarOpen(isWide, override, openedWhileNarrow);
   const visibleNav = NAV_ITEMS.filter((item) => !item.authOnly || isAuthenticated);
   const contentTopOffset = sidebarOpen ? 0 : MOBILE_APP_BAR_HEIGHT;
 
   useEffect(() => {
     document.title = APP_TITLE;
   }, []);
+
+  useEffect(() => {
+    if (prevWideRef.current && !isWide) {
+      // Shrinking past the breakpoint always hides the panel until the user opens it.
+      setOpenedWhileNarrow(false);
+    }
+    prevWideRef.current = isWide;
+  }, [isWide]);
 
   useEffect(() => {
     if (!persistForAccount || settingsLoading) {
@@ -94,12 +104,15 @@ const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
 
   const toggleSidebar = useCallback(() => {
     const next = !sidebarOpen;
+    if (!isWide) {
+      setOpenedWhileNarrow(next);
+    }
     setOverride(next);
     writeSessionSidebarExpanded(next);
     if (persistForAccount) {
       void dispatch(saveSettings({ sidebarExpanded: next }));
     }
-  }, [sidebarOpen, persistForAccount, dispatch]);
+  }, [sidebarOpen, isWide, persistForAccount, dispatch]);
 
   const handleNav = (path: string) => {
     navigate(path);
