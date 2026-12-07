@@ -1,13 +1,23 @@
-import React, { useCallback, useState, useRef, useEffect } from 'react';
+import React, { useCallback, useState, useRef } from 'react';
 import { Box } from '@mui/material';
 import Piece from './Piece';
 import { BOARD_THEME, getBoardSquareBackground, getMoveColorTheme } from '../../lib/chess/boardTheme';
-import { getBoardSquares, getSquareColor, getPieceImage, FILES, RANKS } from '../../lib/chess/boardUtils';
-import { useAppSelector } from '../../hooks/useStore';
+import {
+  BOARD_POINTER_DRAG_THRESHOLD,
+  FILES,
+  getBoardSquares,
+  getPieceImage,
+  getSquareColor,
+  RANKS,
+} from '../../lib/chess/boardUtils';
+import { useBoardGeometry } from './useBoardGeometry';
 import type { PieceColor, PieceType } from '../../types/chess';
-import type { BoardPosition, DragSource, PieceOnBoard } from '../../features/analysis/boardEditorTypes';
+import type { BoardPosition, DragSource, PieceOnBoard } from './editableBoardTypes';
+import {
+  DEFAULT_CHESS_BOARD_APPEARANCE,
+  type ChessBoardAppearance,
+} from './chessBoardTypes';
 
-const DRAG_THRESHOLD = 4;
 const SPARE_PIECE_TYPES: PieceType[] = ['k', 'q', 'r', 'b', 'n', 'p'];
 
 interface EditableBoardProps {
@@ -15,6 +25,7 @@ interface EditableBoardProps {
   isFlipped: boolean;
   highlightSquares?: { from: string; to: string } | null;
   onDrop: (source: DragSource, targetSquare: string | null) => void;
+  appearance?: ChessBoardAppearance;
   /** Reports the 8x8 board pixel height (not including spare-piece trays). */
   onBoardHeightChange?: (height: number) => void;
 }
@@ -24,51 +35,26 @@ const EditableBoard: React.FC<EditableBoardProps> = ({
   isFlipped,
   highlightSquares,
   onDrop,
+  appearance,
   onBoardHeightChange,
 }) => {
-  const settings = useAppSelector((state) => state.settings.data);
-  const boardTheme = settings.boardTheme;
-  const moveColorTheme = settings.moveColorTheme;
-  const showCoordinates = settings.showCoordinates === true;
-  const animationsEnabled = settings.animationEnabled !== false;
+  const resolvedAppearance = { ...DEFAULT_CHESS_BOARD_APPEARANCE, ...appearance };
+  const boardTheme = resolvedAppearance.boardTheme;
+  const moveColorTheme = resolvedAppearance.moveColorTheme;
+  const showCoordinates = resolvedAppearance.showCoordinates;
+  const animationsEnabled = resolvedAppearance.animationsEnabled;
   const moveTheme = getMoveColorTheme(moveColorTheme);
   const containerRef = useRef<HTMLDivElement>(null);
-  const boardRef = useRef<HTMLDivElement>(null);
   const [activeDrag, setActiveDrag] = useState<DragSource | null>(null);
   const [dragPiece, setDragPiece] = useState<PieceOnBoard | null>(null);
   const [dragOverSquare, setDragOverSquare] = useState<string | null>(null);
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(null);
-  const [squareSize, setSquareSize] = useState(0);
 
   const pointerOrigin = useRef<{ x: number; y: number } | null>(null);
   const isDragging = useRef(false);
 
   const boardSquares = getBoardSquares(isFlipped);
-
-  useEffect(() => {
-    const el = boardRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => {
-      const rect = el.getBoundingClientRect();
-      setSquareSize(rect.width / 8);
-      onBoardHeightChange?.(Math.round(rect.height));
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [onBoardHeightChange]);
-
-  const squareAtPoint = useCallback(
-    (px: number, py: number): string | null => {
-      const el = boardRef.current;
-      if (!el) return null;
-      const rect = el.getBoundingClientRect();
-      const col = Math.floor((px - rect.left) / squareSize);
-      const row = Math.floor((py - rect.top) / squareSize);
-      if (col < 0 || col > 7 || row < 0 || row > 7) return null;
-      return boardSquares[row]?.[col] ?? null;
-    },
-    [boardSquares, squareSize],
-  );
+  const { boardRef, squareSize, squareAtPoint } = useBoardGeometry(boardSquares, onBoardHeightChange);
 
   // --- Board piece drag ---
   const handleBoardPointerDown = useCallback(
@@ -106,7 +92,7 @@ const EditableBoard: React.FC<EditableBoardProps> = ({
       const dy = e.clientY - pointerOrigin.current.y;
 
       if (!isDragging.current) {
-        if (Math.abs(dx) + Math.abs(dy) < DRAG_THRESHOLD) return;
+        if (Math.abs(dx) + Math.abs(dy) < BOARD_POINTER_DRAG_THRESHOLD) return;
         isDragging.current = true;
       }
 
@@ -209,6 +195,8 @@ const EditableBoard: React.FC<EditableBoardProps> = ({
       {/* Board grid */}
       <Box
         ref={boardRef}
+        data-testid="editable-board"
+        data-orientation={isFlipped ? 'black' : 'white'}
         sx={{
           display: 'grid',
           gridTemplateColumns: 'repeat(8, 1fr)',

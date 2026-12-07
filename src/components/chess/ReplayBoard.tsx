@@ -4,23 +4,27 @@ import { Chess } from 'chess.js';
 import Piece from './Piece';
 import { BOARD_THEME, getBoardSquareBackground, getMoveColorTheme } from '../../lib/chess/boardTheme';
 import { getBoardSquares, getSquareColor, FILES } from '../../lib/chess/boardUtils';
-import { useAppSelector } from '../../hooks/useStore';
 import type { PieceColor, PieceType } from '../../types/chess';
+import {
+  DEFAULT_CHESS_BOARD_APPEARANCE,
+  type ChessBoardAppearance,
+} from './chessBoardTypes';
 
 interface ReplayBoardProps {
   fen: string;
   lastMove?: { from: string; to: string } | null;
   isFlipped?: boolean;
+  appearance?: ChessBoardAppearance;
 }
 
-const ReplayBoard: React.FC<ReplayBoardProps> = ({ fen, lastMove, isFlipped = false }) => {
-  const settings = useAppSelector((state) => state.settings.data);
-  const boardTheme = settings.boardTheme;
-  const moveColorTheme = settings.moveColorTheme;
-  const showCoordinates = settings.showCoordinates === true;
-  const highlightLastMove = settings.highlightLastMove !== false;
-  const highlightCheck = settings.highlightCheck !== false;
-  const animationsEnabled = settings.animationEnabled !== false;
+const ReplayBoard: React.FC<ReplayBoardProps> = ({ fen, lastMove, isFlipped = false, appearance }) => {
+  const resolvedAppearance = { ...DEFAULT_CHESS_BOARD_APPEARANCE, ...appearance };
+  const boardTheme = resolvedAppearance.boardTheme;
+  const moveColorTheme = resolvedAppearance.moveColorTheme;
+  const showCoordinates = resolvedAppearance.showCoordinates;
+  const highlightLastMove = resolvedAppearance.highlightLastMove;
+  const highlightCheck = resolvedAppearance.highlightCheck;
+  const animationsEnabled = resolvedAppearance.animationsEnabled;
   const moveTheme = getMoveColorTheme(moveColorTheme);
   const game = new Chess(fen);
   const board = game.board();

@@ -21,14 +21,45 @@ export interface IntegrationTestServer {
   stop: () => Promise<void>;
 }
 
-export async function createIntegrationTestServer(): Promise<IntegrationTestServer> {
+export async function createIntegrationTestServer(options?: {
+  host?: string;
+  port?: number;
+  allowTestShutdown?: boolean;
+}): Promise<IntegrationTestServer> {
+  const host = options?.host ?? '127.0.0.1';
   const mongoServer = await MongoMemoryServer.create();
   await mongoose.connect(mongoServer.getUri());
 
-  const httpServer = http.createServer(app);
+  let serverApi: IntegrationTestServer | undefined;
+  const httpServer = http.createServer((req, res) => {
+    if (
+      options?.allowTestShutdown
+      && req.method === 'POST'
+      && (req.url ?? '').split('?')[0] === '/__e2e__/shutdown'
+    ) {
+      const expected = process.env.E2E_SHUTDOWN_TOKEN;
+      const provided = req.headers['x-e2e-shutdown-token'];
+      if (!expected || provided !== expected) {
+        res.writeHead(403, { 'content-type': 'text/plain' });
+        res.end('forbidden');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('ok');
+      res.on('finish', () => {
+        setImmediate(() => {
+          process.emit('SIGTERM');
+        });
+      });
+      return;
+    }
+    app(req, res);
+  });
   const io = new SocketIOServer(httpServer, {
     cors: {
-      origin: process.env.CLIENT_URL,
+      origin: process.env.APP_ENV === 'development'
+        ? /^http:\/\/localhost:\d+$/
+        : process.env.CLIENT_URL,
       credentials: true,
     },
     pingTimeout: 60_000,
@@ -37,14 +68,28 @@ export async function createIntegrationTestServer(): Promise<IntegrationTestServ
 
   initializeSocketIO(io);
 
-  await new Promise<void>((resolve) => {
-    httpServer.listen(0, '127.0.0.1', () => resolve());
-  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const onError = (error: Error) => reject(error);
+      httpServer.once('error', onError);
+      httpServer.listen(options?.port ?? 0, host, () => {
+        httpServer.off('error', onError);
+        resolve();
+      });
+    });
+  } catch (error) {
+    shutdownSocketIO();
+    io.close();
+    httpServer.closeAllConnections();
+    await mongoose.disconnect().catch(() => {});
+    await mongoServer.stop({ doCleanup: true, force: true }).catch(() => {});
+    throw error;
+  }
 
   const { port } = httpServer.address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${port}`;
 
-  return {
+  serverApi = {
     baseUrl,
     request: request(baseUrl),
     createAgent: () => request.agent(baseUrl),
@@ -64,6 +109,7 @@ export async function createIntegrationTestServer(): Promise<IntegrationTestServ
       connectedUsers.clear();
       shutdownSocketIO();
       io.close();
+      httpServer.closeAllConnections();
 
       await new Promise<void>((resolve, reject) => {
         httpServer.close((error) => {
@@ -76,7 +122,8 @@ export async function createIntegrationTestServer(): Promise<IntegrationTestServ
       });
 
       await mongoose.disconnect();
-      await mongoServer.stop();
+      await mongoServer.stop({ doCleanup: true, force: true });
     },
   };
+  return serverApi;
 }

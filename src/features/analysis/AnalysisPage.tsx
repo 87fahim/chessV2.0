@@ -48,12 +48,15 @@ import type { PieceColor } from '../../types/chess';
 import type { CastlingRights } from './boardEditorTypes';
 import { MAX_MOVE_TIME_MS, MAX_SEARCH_DEPTH } from './boardEditorTypes';
 import { useAppSelector } from '../../hooks/useStore';
+import { appearanceFromSettings } from '../../components/chess/chessBoardTypes';
 import { userApi, type SavedPositionData } from '../../services/userService';
 
 const AnalysisPage: React.FC = () => {
   const zoom = useBoardZoom();
   const editor = useBoardEditor();
   const { isAuthenticated } = useAppSelector((s) => s.auth);
+  const settings = useAppSelector((s) => s.settings.data);
+  const boardAppearance = appearanceFromSettings(settings);
   const [fenInput, setFenInput] = useState(editor.fen);
   const [fenError, setFenError] = useState('');
   const [savedPositionName, setSavedPositionName] = useState('');
@@ -162,6 +165,7 @@ const AnalysisPage: React.FC = () => {
             position={editor.position}
             isFlipped={editor.isFlipped}
             highlightSquares={editor.highlightSquares}
+            appearance={boardAppearance}
             onDrop={editor.handleDrop}
             onBoardHeightChange={setBoardHeight}
           />

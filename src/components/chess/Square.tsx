@@ -63,6 +63,7 @@ const Square: React.FC<SquareProps> = ({
   return (
     <Box
       data-square={square}
+      data-premove={isPremove ? 'true' : undefined}
       onPointerDown={(e) => onPointerDown(e, square)}
       sx={{
         width: '100%',

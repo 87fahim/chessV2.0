@@ -56,6 +56,22 @@ export function computeVirtualOwnPieces(
   return own;
 }
 
+/**
+ * When the position changes and it becomes the player's turn, dequeue the
+ * first legal premove. Shared by Online and VS Computer.
+ */
+export function consumePremoveAfterOpponentMove(options: {
+  previousFen: string;
+  nextFen: string;
+  enabled: boolean;
+  isPlayerTurn: boolean;
+  processNextPremove: (fen: string) => QueuedPremove | null;
+}): QueuedPremove | null {
+  if (options.previousFen === options.nextFen) return null;
+  if (!options.enabled || !options.isPlayerTurn) return null;
+  return options.processNextPremove(options.nextFen);
+}
+
 /** Locates the king of the given color, e.g. to highlight a check. */
 export function findKingSquare(game: Chess, color: PieceColor): string | null {
   const board = game.board();

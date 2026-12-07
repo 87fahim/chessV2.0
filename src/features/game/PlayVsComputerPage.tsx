@@ -16,6 +16,7 @@ import {
 import SaveIcon from '@mui/icons-material/Save';
 import { Chess } from 'chess.js';
 import ChessBoard from '../../components/chess/ChessBoard';
+import { useChessBoardFromGame } from '../../components/chess/useChessBoardFromGame';
 import MoveList from '../../components/chess/MoveList';
 import CapturedPieces from '../../components/chess/CapturedPieces';
 import GameControls from '../../components/chess/GameControls';
@@ -32,6 +33,7 @@ import {
 } from '../../components/chess/controlBarStyles';
 import { useBoardZoom } from '../../hooks/useBoardZoom';
 import { useAppSelector, useAppDispatch } from '../../hooks/useStore';
+import { consumePremoveAfterOpponentMove } from '../../lib/chess/premoveUtils';
 import { saveCurrentGame, autoSaveGame } from '../savedGames/savedGamesSlice';
 import type { PieceColor } from '../../types/chess';
 import type { Difficulty } from '../../types/game';
@@ -76,6 +78,7 @@ const PlayVsComputerPage: React.FC = () => {
     handleReset,
     retryComputerMove,
   } = useChessGame();
+  const board = useChessBoardFromGame();
   const dispatch = useAppDispatch();
   const { isAuthenticated, user } = useAppSelector((s) => s.auth);
   const settings = useAppSelector((s) => s.settings.data);
@@ -170,19 +173,20 @@ const PlayVsComputerPage: React.FC = () => {
   /* --- Premove: process queue when computer finishes --------------- */
   const prevFenRef = useRef(gameState.fen);
   useEffect(() => {
-    if (prevFenRef.current === gameState.fen) return;
-    prevFenRef.current = gameState.fen;
+    const previousFen = prevFenRef.current;
+    const nextFen = gameState.fen;
+    prevFenRef.current = nextFen;
 
-    if (gameState.status !== 'playing') return;
-    if (premoveQueue.length === 0) return;
-
-    const game = new Chess(gameState.fen);
-    const isPlayerTurn =
-      (game.turn() === 'w' && gameState.playerColor === 'w') ||
-      (game.turn() === 'b' && gameState.playerColor === 'b');
-    if (!isPlayerTurn) return;
-
-    const premove = processNextPremove(gameState.fen);
+    const game = new Chess(nextFen);
+    const premove = consumePremoveAfterOpponentMove({
+      previousFen,
+      nextFen,
+      enabled: gameState.status === 'playing',
+      isPlayerTurn:
+        (game.turn() === 'w' && gameState.playerColor === 'w') ||
+        (game.turn() === 'b' && gameState.playerColor === 'b'),
+      processNextPremove,
+    });
     if (premove) {
       handleMove(premove.from, premove.to, premove.promotion);
     }
@@ -270,6 +274,8 @@ const PlayVsComputerPage: React.FC = () => {
           <CapturedPieces pieces={gameState.capturedPieces} />
           <Box sx={{ position: 'relative' }}>
             <ChessBoard
+              {...board}
+              mode="vs-computer"
               onMove={handleMoveAndClearPremoves}
               onPremove={addPremove}
               onClearPremoves={clearPremoves}

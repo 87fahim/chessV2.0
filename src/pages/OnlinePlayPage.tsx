@@ -13,6 +13,7 @@ import SwapVertIcon from '@mui/icons-material/SwapVert';
 import { Chess } from 'chess.js';
 import { useNavigate } from 'react-router-dom';
 import ChessBoard from '../components/chess/ChessBoard';
+import { useChessBoardFromGame } from '../components/chess/useChessBoardFromGame';
 import MoveList from '../components/chess/MoveList';
 import GameStartCurtain from '../components/chess/GameStartCurtain';
 import GameEndDialog from '../components/chess/GameEndDialog';
@@ -31,7 +32,6 @@ import PlayerStrip from '../features/onlinePlay/PlayerStrip';
 import ConfirmActionDialog from '../features/onlinePlay/ConfirmActionDialog';
 import {
   DISCONNECT_TIMEOUT_S,
-  boardFlippedForColor,
   getCapturedCounts,
   getResultText,
   isPlayersTurn,
@@ -44,10 +44,13 @@ import { useSocket } from '../hooks/useSocket';
 import { usePremoveQueue } from '../hooks/usePremoveQueue';
 import { useAppSelector, useAppDispatch } from '../hooks/useStore';
 import { useActiveGameSession } from '../hooks/useActiveGameSession';
-import { setFen, moveMade, gameOver, setStatus, resetGame, setFlipped, flipBoard, setLastMove } from '../features/game/gameSlice';
+import { useOnlineBoardSync } from '../features/onlinePlay/useOnlineBoardSync';
+import { consumePremoveAfterOpponentMove } from '../lib/chess/premoveUtils';
+import { moveMade, flipBoard, resetGame } from '../features/game/gameSlice';
 import type { PieceColor, PieceType } from '../types/chess';
 
 const OnlinePlayPage: React.FC = () => {
+  const board = useChessBoardFromGame();
   const zoom = useBoardZoom();
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
@@ -82,6 +85,7 @@ const OnlinePlayPage: React.FC = () => {
     resetOnlineGame,
     clearError,
   } = useSocket();
+  useOnlineBoardSync(onlineGame);
 
   const [selectedTCOverride, setSelectedTCOverride] = useState<TimeControlValue | null>(null);
   const [preferredColorOverride, setPreferredColorOverride] = useState<'random' | 'white' | 'black' | null>(null);
@@ -153,51 +157,6 @@ const OnlinePlayPage: React.FC = () => {
     }
   }, [onlineGame.status]);
 
-  // Sync online game fen to redux for ChessBoard rendering
-  useEffect(() => {
-    if (onlineGame.gameId && onlineGame.fen) {
-      dispatch(setFen(onlineGame.fen));
-    }
-  }, [dispatch, onlineGame.gameId, onlineGame.fen]);
-
-  // Sync last move highlight when opponent moves
-  useEffect(() => {
-    if (!onlineGame.gameId) return;
-    const moves = onlineGame.moves;
-    if (moves.length > 0) {
-      const lastMove = moves[moves.length - 1];
-      dispatch(setLastMove({ from: lastMove.from, to: lastMove.to }));
-    }
-  }, [dispatch, onlineGame.gameId, onlineGame.moves]);
-
-  // Set status to 'playing' when game starts, reset when it ends or leaves
-  useEffect(() => {
-    if (onlineGame.gameId && onlineGame.status === 'active') {
-      dispatch(setStatus('playing'));
-    }
-  }, [dispatch, onlineGame.gameId, onlineGame.status]);
-
-  // Reset game state when leaving online play
-  useEffect(() => {
-    return () => {
-      dispatch(resetGame());
-    };
-  }, [dispatch]);
-
-  // Own pieces at the bottom when a game starts; Flip Board can override after that.
-  useEffect(() => {
-    if (onlineGame.yourColor) {
-      dispatch(setFlipped(boardFlippedForColor(onlineGame.yourColor)));
-    }
-  }, [dispatch, onlineGame.gameId, onlineGame.yourColor]);
-
-  // Game ended
-  useEffect(() => {
-    if ((onlineGame.status === 'completed' || onlineGame.status === 'abandoned') && onlineGame.result !== '*') {
-      dispatch(gameOver({ result: onlineGame.result, reason: onlineGame.terminationReason || undefined }));
-    }
-  }, [dispatch, onlineGame.result, onlineGame.status, onlineGame.terminationReason]);
-
   /* --- Premove: clear on game end / leave / new game --------------- */
   useEffect(() => {
     if (onlineGame.status !== 'active') {
@@ -241,17 +200,18 @@ const OnlinePlayPage: React.FC = () => {
   /* --- Premove: process queue when turn arrives -------------------- */
   const prevFenRef = useRef(onlineGame.fen);
   useEffect(() => {
-    // Only trigger on FEN changes (opponent moved or server sync)
-    if (prevFenRef.current === onlineGame.fen) return;
-    prevFenRef.current = onlineGame.fen;
+    const previousFen = prevFenRef.current;
+    const nextFen = onlineGame.fen;
+    prevFenRef.current = nextFen;
 
-    if (onlineGame.status !== 'active' || !onlineGame.gameId) return;
-    if (premoveQueue.length === 0) return;
-    if (!isPlayersTurn(onlineGame.fen, onlineGame.yourColor)) return;
-
-    const premove = processNextPremove(onlineGame.fen);
+    const premove = consumePremoveAfterOpponentMove({
+      previousFen,
+      nextFen,
+      enabled: onlineGame.status === 'active' && !!onlineGame.gameId,
+      isPlayerTurn: isPlayersTurn(nextFen, onlineGame.yourColor),
+      processNextPremove,
+    });
     if (premove) {
-      // Execute the premove through the normal move handler
       handleMoveInternal(premove.from, premove.to, premove.promotion);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -364,6 +324,8 @@ const OnlinePlayPage: React.FC = () => {
           />
           <Box sx={{ position: 'relative' }}>
             <ChessBoard
+              {...board}
+              mode="online"
               onMove={handleMove}
               onPremove={addPremove}
               onClearPremoves={clearPremoves}

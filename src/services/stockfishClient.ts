@@ -1,42 +1,85 @@
 /**
- * Stockfish UCI engine service.
- * Backend-only: calls an API that runs the local Stockfish binary.
+ * Client engine API. Analysis and VS Computer both call this instead of
+ * depending on each other's feature folders.
  */
 
-import type { Difficulty } from '../../types/game';
-import type { EngineSearchMode } from './boardEditorTypes';
-import { ENGINE_CONFIG } from './engineConfig';
+import type { Difficulty } from '../types/game';
+
+const backendAnalyzeUrl = import.meta.env.VITE_API_URL
+  ? `${import.meta.env.VITE_API_URL}/api/engine/analyze`
+  : '/api/engine/analyze';
 
 export interface AnalysisResult {
-  bestMove: string;    // UCI format e.g. "e2e4"
+  bestMove: string;
   ponder?: string;
-  evaluation?: string; // e.g. "+0.35" or "+M3"
-  pv?: string;         // principal variation in UCI
+  evaluation?: string;
+  pv?: string;
   depth: number;
 }
 
 export interface AnalyzeOptions {
   difficulty: Difficulty;
-  searchMode: EngineSearchMode;
+  searchMode: 'depth' | 'time';
   searchDepth: number;
   moveTimeMs: number;
 }
 
+export interface ComputerEnginePreset {
+  delayMs: number;
+  searchDepth: number;
+  moveTimeMs: number;
+}
+
+/** Think delay and search caps for VS Computer. Add a difficulty here only. */
+export const COMPUTER_ENGINE_PRESETS: Record<Difficulty, ComputerEnginePreset> = {
+  easy: { delayMs: 300, searchDepth: 8, moveTimeMs: 250 },
+  medium: { delayMs: 600, searchDepth: 12, moveTimeMs: 700 },
+  hard: { delayMs: 900, searchDepth: 16, moveTimeMs: 1200 },
+};
+
+export function computerAnalyzeOptions(difficulty: Difficulty): AnalyzeOptions {
+  const preset = COMPUTER_ENGINE_PRESETS[difficulty];
+  return {
+    difficulty,
+    searchMode: 'time',
+    searchDepth: preset.searchDepth,
+    moveTimeMs: preset.moveTimeMs,
+  };
+}
+
+export function parseEngineAnalyzeResponse(json: unknown): AnalysisResult {
+  const envelope = json as { data?: Partial<AnalysisResult> } | Partial<AnalysisResult> | null | undefined;
+  const data = (
+    envelope && typeof envelope === 'object' && 'data' in envelope
+      ? envelope.data
+      : envelope
+  ) as Partial<AnalysisResult> | undefined;
+
+  if (!data?.bestMove) {
+    throw new Error('Backend engine returned no best move');
+  }
+
+  return {
+    bestMove: data.bestMove,
+    ponder: data.ponder,
+    evaluation: data.evaluation,
+    pv: data.pv,
+    depth: data.depth ?? 0,
+  };
+}
+
 class StockfishService {
   async init(): Promise<void> {
-    // Backend mode requires no frontend worker initialization.
     return Promise.resolve();
   }
 
   private async analyzeViaBackend(fen: string, options: AnalyzeOptions, signal?: AbortSignal): Promise<AnalysisResult> {
-    // Allow generous timeout: depth searches can take minutes at high depths
     const timeoutMs = options.searchMode === 'depth'
       ? Math.max(30000, options.searchDepth * 10000) + 15000
       : options.moveTimeMs + 15000;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-    // If caller provides a signal (e.g. user cancel), forward it
     const onExternalAbort = () => controller.abort();
     signal?.addEventListener('abort', onExternalAbort);
 
@@ -47,7 +90,7 @@ class StockfishService {
         headers.Authorization = `Bearer ${token}`;
       }
 
-      const response = await fetch(ENGINE_CONFIG.backendAnalyzeUrl, {
+      const response = await fetch(backendAnalyzeUrl, {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -61,20 +104,7 @@ class StockfishService {
         throw new Error(`Backend engine endpoint failed: ${response.status}`);
       }
 
-      const json = await response.json() as { data?: Partial<AnalysisResult> } | Partial<AnalysisResult>;
-      const data = ('data' in json ? json.data : json) as Partial<AnalysisResult> | undefined;
-
-      if (!data?.bestMove) {
-        throw new Error('Backend engine returned no best move');
-      }
-
-      return {
-        bestMove: data.bestMove,
-        ponder: data.ponder,
-        evaluation: data.evaluation,
-        pv: data.pv,
-        depth: data.depth ?? 0,
-      };
+      return parseEngineAnalyzeResponse(await response.json());
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onExternalAbort);
@@ -104,12 +134,4 @@ export function getStockfishService(): StockfishService {
     instance = new StockfishService();
   }
   return instance;
-}
-
-export function parseUciMove(uci: string): { from: string; to: string; promotion?: string } {
-  return {
-    from: uci.slice(0, 2),
-    to: uci.slice(2, 4),
-    promotion: uci.length > 4 ? uci[4] : undefined,
-  };
 }

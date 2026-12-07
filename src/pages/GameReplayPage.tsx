@@ -25,6 +25,7 @@ import MenuItem from '@mui/material/MenuItem';
 import { useAppDispatch, useAppSelector } from '../hooks/useStore';
 import { fetchHistoryGame, clearCurrentGame } from '../features/savedGames/savedGamesSlice';
 import ReplayBoard from '../components/chess/ReplayBoard';
+import { appearanceFromSettings } from '../components/chess/chessBoardTypes';
 import ReplayMoveList from '../components/chess/ReplayMoveList';
 import BoardLayout from '../components/chess/BoardLayout';
 import ZoomControls from '../components/chess/ZoomControls';
@@ -85,7 +86,8 @@ const GameReplayPage: React.FC = () => {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const { currentGame, isLoading, error } = useAppSelector((s) => s.savedGames);
-  const defaultBoardFlipped = useAppSelector((s) => s.settings.data.boardFlipped === true);
+  const settings = useAppSelector((s) => s.settings.data);
+  const defaultBoardFlipped = settings.boardFlipped === true;
 
   // Replay state
   const [moveIndex, setMoveIndex] = useState(-1); // -1 = starting position
@@ -267,7 +269,12 @@ const GameReplayPage: React.FC = () => {
       boardColRef={zoom.boardColRef}
       boardWidth={zoom.boardWidth}
       board={<>
-        <ReplayBoard fen={currentFen} lastMove={lastMove} isFlipped={isFlipped} />
+        <ReplayBoard
+          fen={currentFen}
+          lastMove={lastMove}
+          isFlipped={isFlipped}
+          appearance={appearanceFromSettings(settings)}
+        />
         <Paper elevation={2} sx={controlBarPaperSx}>
           <Typography variant="subtitle2" color="text.secondary" sx={controlBarTitleSx}>
             Controls
