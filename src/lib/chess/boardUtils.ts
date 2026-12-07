@@ -32,6 +32,24 @@ export function getBoardSquares(flipped: boolean): string[][] {
   return board;
 }
 
+/** Pointer movement in px before a click is treated as a drag on either board. */
+export const BOARD_POINTER_DRAG_THRESHOLD = 4;
+
+/** Map a page coordinate onto a square using the currently displayed board orientation. */
+export function squareFromPoint(
+  boardSquares: string[][],
+  rect: { left: number; top: number },
+  squareSize: number,
+  px: number,
+  py: number,
+): string | null {
+  if (squareSize <= 0) return null;
+  const col = Math.floor((px - rect.left) / squareSize);
+  const row = Math.floor((py - rect.top) / squareSize);
+  if (col < 0 || col > 7 || row < 0 || row > 7) return null;
+  return boardSquares[row]?.[col] ?? null;
+}
+
 export const PIECE_UNICODE: Record<PieceColor, Record<PieceType, string>> = {
   w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
   b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' },

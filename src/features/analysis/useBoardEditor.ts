@@ -18,7 +18,7 @@ import {
   normalizeCastlingRights,
   isPawnPromotionSquare,
 } from './positionValidation';
-import { getStockfishService, parseUciMove } from './stockfishService';
+import { parseUciMove } from '../../lib/chess/uci';
 import { useGameSounds } from '../../hooks/useGameSounds';
 import { useAppDispatch, useAppSelector } from '../../hooks/useStore';
 import { saveSettings } from '../settings/settingsSlice';
@@ -30,12 +30,10 @@ import {
   DEFAULT_CASTLING,
   DEFAULT_FEN,
   EMPTY_CASTLING,
-  normalizeAnalysisError,
-  validateSearchSettings,
-  type StoredAnalysisResult,
 } from './boardEditorDefaults';
 import { usePositionHistory } from './usePositionHistory';
 import { useMovePreview, type PreviewStep } from './useMovePreview';
+import { useFindNextMove } from './useFindNextMove';
 
 export function useBoardEditor() {
   const { playMoveOutcome } = useGameSounds();
@@ -66,17 +64,9 @@ export function useBoardEditor() {
   const [isFlipped, setIsFlipped] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty>('medium');
   const [analysisSettings, setAnalysisSettings] = useState<AnalysisSettings>(DEFAULT_ANALYSIS_SETTINGS);
-
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [analysisResult, setAnalysisResult] = useState<StoredAnalysisResult | null>(null);
-  const [analysisError, setAnalysisError] = useState<string | null>(null);
-  const [highlightSquares, setHighlightSquares] = useState<{ from: string; to: string } | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
   const [promotionPending, setPromotionPending] = useState<EditorPromotionPending | null>(null);
   const [layoutHydrated, setLayoutHydrated] = useState(false);
   const hydratedAuthRef = useRef<boolean | null>(null);
-
-  const preview = useMovePreview(applySnapshot, setHighlightSquares);
 
   const fen = useMemo(
     () => buildFen(position, sideToMove, castling, enPassant, halfMoveClock, fullMoveNumber),
@@ -108,12 +98,27 @@ export function useBoardEditor() {
     [validationErrors],
   );
 
+  const {
+    isAnalyzing,
+    analysisResult,
+    analysisError,
+    highlightSquares,
+    setHighlightSquares,
+    findBestMove: requestFindBestMove,
+    cancelAnalysis,
+    clearResult,
+  } = useFindNextMove({
+    fen,
+    canAnalyze,
+    difficulty,
+    analysisSettings,
+  });
+  const preview = useMovePreview(applySnapshot, setHighlightSquares);
+
   const clearAnalysis = useCallback(() => {
     preview.cancel();
-    setAnalysisResult(null);
-    setAnalysisError(null);
-    setHighlightSquares(null);
-  }, [preview]);
+    clearResult();
+  }, [preview, clearResult]);
 
   const getSyncedCastling = useCallback(
     (nextPosition: BoardPosition, nextCastling: CastlingRights) =>
@@ -494,7 +499,7 @@ export function useBoardEditor() {
     if (!value) {
       setHighlightSquares(null);
     }
-  }, []);
+  }, [setHighlightSquares]);
 
   const setShowPrincipalVariation = useCallback((value: boolean) => {
     setAnalysisSettings((prev) => ({ ...prev, showPrincipalVariation: value }));
@@ -508,69 +513,10 @@ export function useBoardEditor() {
 
   // --- Engine analysis ---
 
-  const cancelAnalysis = useCallback(() => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
-  }, []);
-
-  const findBestMove = useCallback(async () => {
-    if (!canAnalyze || isAnalyzing) return;
-
-    const settingsError = validateSearchSettings(analysisSettings);
-    if (settingsError) {
-      setAnalysisError(settingsError);
-      return;
-    }
-
-    // Create a new abort controller for this analysis
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
+  const findBestMove = useCallback(() => {
     preview.cancel();
-    setIsAnalyzing(true);
-    setAnalysisError(null);
-    setAnalysisResult(null);
-    setHighlightSquares(null);
-
-    try {
-      const service = getStockfishService();
-      const result = await service.analyze(fen, {
-        difficulty,
-        searchMode: analysisSettings.searchMode,
-        searchDepth: analysisSettings.searchDepth,
-        moveTimeMs: analysisSettings.moveTimeMs,
-      }, controller.signal);
-
-      if (!result.bestMove || result.bestMove === '(none)') {
-        setAnalysisResult(null);
-        setAnalysisError('No legal moves available');
-      } else {
-        let san: string | undefined;
-        try {
-          const game = new Chess(fen);
-          const { from, to, promotion } = parseUciMove(result.bestMove);
-          const move = game.move({ from, to, promotion });
-          san = move?.san;
-        } catch { /* ignore - SAN conversion failed for non-standard position */ }
-
-        setAnalysisResult({ ...result, san, analyzedFen: fen });
-        const { from, to } = parseUciMove(result.bestMove);
-        setHighlightSquares(analysisSettings.highlightSuggestedMove ? { from, to } : null);
-      }
-    } catch (err) {
-      // Don't show error if user cancelled
-      if (controller.signal.aborted) {
-        setAnalysisError(null);
-      } else {
-        setAnalysisError(normalizeAnalysisError(err));
-      }
-    } finally {
-      setIsAnalyzing(false);
-      abortControllerRef.current = null;
-    }
-  }, [canAnalyze, isAnalyzing, fen, difficulty, analysisSettings, preview]);
+    return requestFindBestMove();
+  }, [preview, requestFindBestMove]);
 
   const applyBestMove = useCallback(() => {
     if (!analysisResult?.bestMove) return;
@@ -651,7 +597,7 @@ export function useBoardEditor() {
     } else {
       setHighlightSquares(null);
     }
-  }, [analysisResult, analysisSettings.highlightSuggestedMove, preview]);
+  }, [analysisResult, analysisSettings.highlightSuggestedMove, preview, setHighlightSquares]);
 
   return {
     position,

@@ -5,6 +5,7 @@ import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import SwapVertIcon from '@mui/icons-material/SwapVert';
 import { Chess } from 'chess.js';
 import ChessBoard from '../../components/chess/ChessBoard';
+import { useChessBoardFromGame } from '../../components/chess/useChessBoardFromGame';
 import BoardLayout from '../../components/chess/BoardLayout';
 import ZoomControls from '../../components/chess/ZoomControls';
 import {
@@ -26,6 +27,7 @@ import { useGameSounds } from '../../hooks/useGameSounds';
 const PracticePage: React.FC = () => {
   const zoom = useBoardZoom();
   const dispatch = useAppDispatch();
+  const board = useChessBoardFromGame({ interactive: true });
   const { fen } = useAppSelector((s) => s.game);
   const { isAuthenticated } = useAppSelector((s) => s.auth);
   const [fenInput, setFenInput] = useState(fen);
@@ -110,7 +112,7 @@ const PracticePage: React.FC = () => {
       boardColRef={zoom.boardColRef}
       boardWidth={zoom.boardWidth}
       board={<>
-        <ChessBoard onMove={handleMove} />
+        <ChessBoard {...board} mode="practice" onMove={handleMove} />
         <Paper elevation={2} sx={controlBarPaperSx}>
           <Typography variant="subtitle2" color="text.secondary" sx={controlBarTitleSx}>
             Controls

@@ -1,13 +1,9 @@
-import type { PieceColor, PieceType } from '../../types/chess';
+import type { PieceColor } from '../../types/chess';
+import type { BoardPosition } from '../../components/chess/editableBoardTypes';
+
+export type { BoardPosition, DragSource, PieceOnBoard } from '../../components/chess/editableBoardTypes';
 
 export type EngineSearchMode = 'depth' | 'time';
-
-export interface PieceOnBoard {
-  color: PieceColor;
-  type: PieceType;
-}
-
-export type BoardPosition = Record<string, PieceOnBoard>;
 
 export interface CastlingRights {
   K: boolean; // White kingside
@@ -55,10 +51,6 @@ export interface AnalysisSettings {
   highlightSuggestedMove: boolean;
   showPrincipalVariation: boolean;
 }
-
-export type DragSource =
-  | { type: 'board'; square: string; piece: PieceOnBoard }
-  | { type: 'spare'; piece: PieceOnBoard };
 
 export interface EditorPromotionPending {
   color: PieceColor;

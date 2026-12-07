@@ -8,25 +8,22 @@ import MoveConfirmationDialog from './MoveConfirmationDialog';
 import DragPieceOverlay from './DragPieceOverlay';
 import { useBoardGeometry } from './useBoardGeometry';
 import { BOARD_THEME } from '../../lib/chess/boardTheme';
-import { getBoardSquares, getSquareColor, FILES, RANKS } from '../../lib/chess/boardUtils';
+import {
+  BOARD_POINTER_DRAG_THRESHOLD,
+  FILES,
+  getBoardSquares,
+  getSquareColor,
+  RANKS,
+} from '../../lib/chess/boardUtils';
 import { getLegalMoves, isPromotion } from '../../lib/chess/moveUtils';
 import { computeVirtualOwnPieces, findKingSquare } from '../../lib/chess/premoveUtils';
-import { useAppSelector, useAppDispatch } from '../../hooks/useStore';
-import {
-  setSelectedSquare,
-  clearSelection,
-  setPromotionPending,
-} from '../../features/game/gameSlice';
 import type { PieceColor, PieceType } from '../../types/chess';
+import {
+  DEFAULT_CHESS_BOARD_APPEARANCE,
+  type ChessBoardProps,
+} from './chessBoardTypes';
 
-interface ChessBoardProps {
-  onMove: (from: string, to: string, promotion?: string) => void;
-  onPremove?: (from: string, to: string, promotion?: string) => void;
-  onClearPremoves?: () => void;
-  premoveQueue?: Array<{ from: string; to: string; promotion?: string }>;
-  premoveSquares?: Set<string>;
-  playerColor?: PieceColor;
-}
+export type { ChessBoardProps } from './chessBoardTypes';
 
 interface PendingMoveConfirmation {
   from: string;
@@ -35,23 +32,36 @@ interface PendingMoveConfirmation {
   fen: string;
 }
 
-/* Threshold in px before a pointerdown is considered a drag rather than a click */
-const DRAG_THRESHOLD = 4;
-
-const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremoves, premoveQueue, premoveSquares, playerColor }) => {
-  const dispatch = useAppDispatch();
-  const { fen, selectedSquare, legalMoves, lastMove, isFlipped, promotionPending, status } =
-    useAppSelector((s) => s.game);
-  const settings = useAppSelector((s) => s.settings.data);
-  const boardTheme = settings.boardTheme;
-  const moveColorTheme = settings.moveColorTheme;
-  const showCoordinates = settings.showCoordinates === true;
-  const showLegalMoves = settings.showLegalMoves !== false;
-  const highlightLastMove = settings.highlightLastMove !== false;
-  const highlightCheck = settings.highlightCheck !== false;
-  const animationsEnabled = settings.animationEnabled !== false;
-  const autoPromotion = settings.autoPromotion !== false;
-  const moveConfirmationEnabled = settings.moveConfirmation === true;
+const ChessBoard: React.FC<ChessBoardProps> = ({
+  fen,
+  selectedSquare,
+  legalMoves,
+  lastMove,
+  isFlipped,
+  promotionPending,
+  status,
+  appearance,
+  mode,
+  playerColor,
+  premoveQueue,
+  premoveSquares,
+  onMove,
+  onSelectSquare,
+  onClearSelection,
+  onPromotionPending,
+  onPremove,
+  onClearPremoves,
+}) => {
+  const resolvedAppearance = { ...DEFAULT_CHESS_BOARD_APPEARANCE, ...appearance };
+  const boardTheme = resolvedAppearance.boardTheme;
+  const moveColorTheme = resolvedAppearance.moveColorTheme;
+  const showCoordinates = resolvedAppearance.showCoordinates;
+  const showLegalMoves = resolvedAppearance.showLegalMoves;
+  const highlightLastMove = resolvedAppearance.highlightLastMove;
+  const highlightCheck = resolvedAppearance.highlightCheck;
+  const animationsEnabled = resolvedAppearance.animationsEnabled;
+  const autoPromotion = resolvedAppearance.autoPromotion;
+  const moveConfirmationEnabled = resolvedAppearance.moveConfirmationEnabled;
 
   /* --- Drag state --------------------------------------------------- */
   const [dragSource, setDragSource] = useState<string | null>(null);
@@ -65,6 +75,8 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
   const pointerOrigin = useRef<{ x: number; y: number } | null>(null);
   const isDragging = useRef(false);
   const pendingClickSquare = useRef<string | null>(null);
+  const dragSourceRef = useRef<string | null>(null);
+  const dragLegalMovesRef = useRef<string[]>([]);
 
   /* --- Premove selection state -------------------------------------- */
   const [premoveFrom, setPremoveFrom] = useState<string | null>(null);
@@ -97,13 +109,13 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
     (from: string, to: string, promotion?: string) => {
       if (moveConfirmationEnabled) {
         setPendingMoveConfirmation({ from, to, promotion, fen });
-        dispatch(clearSelection());
+        onClearSelection();
         return;
       }
 
       onMove(from, to, promotion);
     },
-    [dispatch, fen, moveConfirmationEnabled, onMove],
+    [fen, moveConfirmationEnabled, onClearSelection, onMove],
   );
 
   const activePendingMoveConfirmation =
@@ -123,7 +135,7 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
           // Clicked same square → deselect
           if (premoveFrom === square) {
             setPremoveFrom(null);
-            dispatch(clearSelection());
+            onClearSelection();
             return;
           }
 
@@ -131,7 +143,7 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
           const actualPiece = game.get(square as ChessSquare);
           if (actualPiece && actualPiece.color === playerColor) {
             setPremoveFrom(square);
-            dispatch(setSelectedSquare({ square, legalMoves: [] }));
+            onSelectSquare({ square, legalMoves: [] });
             return;
           }
 
@@ -144,7 +156,7 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
               if (autoPromotion) {
                 onPremove!(premoveFrom, square, 'q');
                 setPremoveFrom(square);
-                dispatch(setSelectedSquare({ square, legalMoves: [] }));
+                onSelectSquare({ square, legalMoves: [] });
                 return;
               }
               setPremovePromotionPending({ from: premoveFrom, to: square });
@@ -155,7 +167,7 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
           onPremove!(premoveFrom, square);
           // Keep destination selected so user can keep chaining indefinitely
           setPremoveFrom(square);
-          dispatch(setSelectedSquare({ square, legalMoves: [] }));
+          onSelectSquare({ square, legalMoves: [] });
           return;
         }
 
@@ -166,7 +178,7 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
         const isPremoveDestination = premoveSquares?.has(square) ?? false;
         if (isActualOwnPiece || isVirtualOwnPiece || isPremoveDestination) {
           setPremoveFrom(square);
-          dispatch(setSelectedSquare({ square, legalMoves: [] }));
+          onSelectSquare({ square, legalMoves: [] });
         }
         return;
       }
@@ -177,7 +189,7 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
           if (autoPromotion) {
             requestMove(selectedSquare, square, 'q');
           } else {
-            dispatch(setPromotionPending({ from: selectedSquare, to: square }));
+            onPromotionPending({ from: selectedSquare, to: square });
           }
         } else {
           requestMove(selectedSquare, square);
@@ -188,13 +200,13 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
       const piece = game.get(square as ChessSquare);
       if (piece && piece.color === currentTurn) {
         const moves = getLegalMoves(game, square);
-        dispatch(setSelectedSquare({ square, legalMoves: moves }));
+        onSelectSquare({ square, legalMoves: moves });
         return;
       }
 
-      dispatch(clearSelection());
+      onClearSelection();
     },
-    [selectedSquare, legalMoves, status, promotionPending, premovePromotionPending, currentTurn, inPremoveMode, premoveFrom, playerColor, dispatch, onPremove, premoveSquares, game, virtualOwnPieces, autoPromotion, requestMove],
+    [selectedSquare, legalMoves, status, promotionPending, premovePromotionPending, currentTurn, inPremoveMode, premoveFrom, playerColor, onClearSelection, onSelectSquare, onPromotionPending, onPremove, premoveSquares, game, virtualOwnPieces, autoPromotion, requestMove],
   );
 
   /* ---- Pointer handlers -------------------------------------------- */
@@ -218,10 +230,11 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
           const pColor = (piece?.color ?? playerColor) as PieceColor;
           const pType = (piece?.type ?? virtualType ?? 'p') as PieceType;
           setDragPiece({ color: pColor, type: pType });
+          dragSourceRef.current = square;
           setDragSource(square);
+          dragLegalMovesRef.current = [];
           setDragLegalMoves([]); // No legal-move hints for premoves
-          setPremoveFrom(square);
-          dispatch(setSelectedSquare({ square, legalMoves: [] }));
+          onSelectSquare({ square, legalMoves: [] });
           (e.target as HTMLElement).setPointerCapture(e.pointerId);
         }
         return;
@@ -233,26 +246,28 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
         // Prepare drag payload (don't start visual drag yet — wait for threshold)
         setDragPiece({ color: piece.color as PieceColor, type: piece.type as PieceType });
         const moves = getLegalMoves(game, square);
+        dragSourceRef.current = square;
         setDragSource(square);
+        dragLegalMovesRef.current = moves;
         setDragLegalMoves(moves);
-        dispatch(setSelectedSquare({ square, legalMoves: moves }));
+        onSelectSquare({ square, legalMoves: moves });
 
         // Capture pointer so we get events even if cursor leaves the board
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
       }
     },
-    [status, promotionPending, premovePromotionPending, currentTurn, inPremoveMode, playerColor, dispatch, game, virtualOwnPieces],
+    [status, promotionPending, premovePromotionPending, currentTurn, inPremoveMode, playerColor, onSelectSquare, game, virtualOwnPieces],
   );
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent) => {
-      if (!dragSource || !pointerOrigin.current) return;
+      if (!dragSourceRef.current || !pointerOrigin.current) return;
 
       const dx = e.clientX - pointerOrigin.current.x;
       const dy = e.clientY - pointerOrigin.current.y;
 
       if (!isDragging.current) {
-        if (Math.abs(dx) + Math.abs(dy) < DRAG_THRESHOLD) return;
+        if (Math.abs(dx) + Math.abs(dy) < BOARD_POINTER_DRAG_THRESHOLD) return;
         isDragging.current = true;
       }
 
@@ -261,10 +276,12 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
       const sq = squareAtPoint(e.clientX, e.clientY);
       setDragOverSquare(sq);
     },
-    [dragSource, squareAtPoint],
+    [squareAtPoint],
   );
 
   const resetDragState = useCallback(() => {
+    dragSourceRef.current = null;
+    dragLegalMovesRef.current = [];
     setDragSource(null);
     setDragPiece(null);
     setDragLegalMoves([]);
@@ -278,53 +295,55 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
   const handlePointerUp = useCallback(
     (e: React.PointerEvent) => {
       (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+      const source = dragSourceRef.current;
+      const legalMovesForDrag = dragLegalMovesRef.current;
 
-      if (isDragging.current && dragSource) {
+      if (isDragging.current && source) {
         const toSquare = squareAtPoint(e.clientX, e.clientY);
 
         if (inPremoveMode) {
           // Premove drag drop
-          if (toSquare && toSquare !== dragSource) {
-            const srcPiece = game.get(dragSource as ChessSquare);
+          if (toSquare && toSquare !== source) {
+            const srcPiece = game.get(source as ChessSquare);
             if (srcPiece?.type === 'p') {
               const promoRank = playerColor === 'w' ? '8' : '1';
               if (toSquare[1] === promoRank) {
                 if (autoPromotion) {
-                  onPremove?.(dragSource, toSquare, 'q');
+                  onPremove?.(source, toSquare, 'q');
                   setPremoveFrom(toSquare);
-                  dispatch(setSelectedSquare({ square: toSquare, legalMoves: [] }));
+                  onSelectSquare({ square: toSquare, legalMoves: [] });
                   resetDragState();
                   return;
                 }
-                setPremovePromotionPending({ from: dragSource, to: toSquare });
+                setPremovePromotionPending({ from: source, to: toSquare });
                 setPremoveFrom(null);
-                dispatch(clearSelection());
+                onClearSelection();
                 resetDragState();
                 return;
               }
             }
-            onPremove?.(dragSource, toSquare);
+            onPremove?.(source, toSquare);
             // Auto-select destination for chaining
             setPremoveFrom(toSquare);
-            dispatch(setSelectedSquare({ square: toSquare, legalMoves: [] }));
+            onSelectSquare({ square: toSquare, legalMoves: [] });
           } else {
             setPremoveFrom(null);
-            dispatch(clearSelection());
+            onClearSelection();
           }
         } else {
           // Normal drag drop
-          if (toSquare && dragLegalMoves.includes(toSquare)) {
-            if (isPromotion(game, dragSource, toSquare)) {
+          if (toSquare && legalMovesForDrag.includes(toSquare)) {
+            if (isPromotion(game, source, toSquare)) {
               if (autoPromotion) {
-                requestMove(dragSource, toSquare, 'q');
+                requestMove(source, toSquare, 'q');
               } else {
-                dispatch(setPromotionPending({ from: dragSource, to: toSquare }));
+                onPromotionPending({ from: source, to: toSquare });
               }
             } else {
-              requestMove(dragSource, toSquare);
+              requestMove(source, toSquare);
             }
           } else {
-            dispatch(clearSelection());
+            onClearSelection();
           }
         }
       } else if (pendingClickSquare.current) {
@@ -334,7 +353,7 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
 
       resetDragState();
     },
-    [dragSource, dragLegalMoves, game, dispatch, onPremove, squareAtPoint, handleClick, inPremoveMode, playerColor, autoPromotion, requestMove, resetDragState],
+    [game, onSelectSquare, onClearSelection, onPromotionPending, onPremove, squareAtPoint, handleClick, inPremoveMode, playerColor, autoPromotion, requestMove, resetDragState],
   );
 
   /* ---- end pointer handlers --------------------------------------- */
@@ -343,16 +362,16 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
     (piece: string) => {
       if (promotionPending) {
         requestMove(promotionPending.from, promotionPending.to, piece);
-        dispatch(setPromotionPending(null));
+        onPromotionPending(null);
       }
     },
-    [promotionPending, requestMove, dispatch],
+    [promotionPending, requestMove, onPromotionPending],
   );
 
   const handlePromotionCancel = useCallback(() => {
-    dispatch(setPromotionPending(null));
-    dispatch(clearSelection());
-  }, [dispatch]);
+    onPromotionPending(null);
+    onClearSelection();
+  }, [onPromotionPending, onClearSelection]);
 
   /* ---- Premove promotion handlers --------------------------------- */
   const handlePremovePromotion = useCallback(
@@ -361,11 +380,11 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
         onPremove?.(premovePromotionPending.from, premovePromotionPending.to, piece);
         // Auto-select destination for chaining after promotion
         setPremoveFrom(premovePromotionPending.to);
-        dispatch(setSelectedSquare({ square: premovePromotionPending.to, legalMoves: [] }));
+        onSelectSquare({ square: premovePromotionPending.to, legalMoves: [] });
         setPremovePromotionPending(null);
       }
     },
-    [premovePromotionPending, onPremove, dispatch],
+    [premovePromotionPending, onPremove, onSelectSquare],
   );
 
   const handlePremovePromotionCancel = useCallback(() => {
@@ -387,8 +406,8 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
 
   const handleCancelPendingMove = useCallback(() => {
     setPendingMoveConfirmation(null);
-    dispatch(clearSelection());
-  }, [dispatch]);
+    onClearSelection();
+  }, [onClearSelection]);
 
   /* ---- Right-click clears premoves -------------------------------- */
   const handleContextMenu = useCallback(
@@ -397,10 +416,10 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
         e.preventDefault();
         onClearPremoves();
         setPremoveFrom(null);
-        dispatch(clearSelection());
+        onClearSelection();
       }
     },
-    [onClearPremoves, premoveSquares, dispatch],
+    [onClearPremoves, premoveSquares, onClearSelection],
   );
 
   const kingSquare = isInCheck ? findKingSquare(game, currentTurn) : null;
@@ -411,6 +430,11 @@ const ChessBoard: React.FC<ChessBoardProps> = ({ onMove, onPremove, onClearPremo
   return (
     <Box
       ref={boardRef}
+      data-testid="chess-board"
+      data-orientation={isFlipped ? 'black' : 'white'}
+      data-mode={mode ?? 'unspecified'}
+      data-turn={currentTurn}
+      data-status={status}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onContextMenu={handleContextMenu}

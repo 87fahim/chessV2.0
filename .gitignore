@@ -43,4 +43,10 @@ id_git_token
 # Scratch assets not part of the app
 src/assets/squars/
 
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
 git_commands

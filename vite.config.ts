@@ -38,11 +38,11 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://localhost:3001',
+        target: process.env.E2E_API_PROXY || 'http://localhost:3001',
         changeOrigin: true,
       },
       '/socket.io': {
-        target: 'http://localhost:3001',
+        target: process.env.E2E_API_PROXY || 'http://localhost:3001',
         changeOrigin: true,
         ws: true,
       },

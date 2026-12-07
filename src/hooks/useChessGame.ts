@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import { useAppDispatch, useAppSelector } from './useStore';
 import {
@@ -11,7 +11,12 @@ import {
 } from '../features/game/gameSlice';
 import { makeMove } from '../lib/chess/moveUtils';
 import { DEFAULT_FEN } from '../lib/chess/fen';
-import { getStockfishService, parseUciMove } from '../features/analysis/stockfishService';
+import {
+  COMPUTER_ENGINE_PRESETS,
+  computerAnalyzeOptions,
+  getStockfishService,
+} from '../services/stockfishClient';
+import { parseUciMove } from '../lib/chess/uci';
 import type { GameMode, Difficulty } from '../types/game';
 import type { PieceColor, PieceType } from '../types/chess';
 import { useGameSounds } from './useGameSounds';
@@ -24,6 +29,14 @@ export function useChessGame() {
   const computerTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
   const [isComputerThinking, setIsComputerThinking] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (computerTimeoutRef.current) {
+        clearTimeout(computerTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const checkGameEnd = useCallback(
     (game: Chess) => {
@@ -69,20 +82,11 @@ export function useChessGame() {
       setEngineError(null);
       setIsComputerThinking(true);
 
-      // Delay based on difficulty
-      const delays: Record<Difficulty, number> = { easy: 300, medium: 600, hard: 900 };
-      const delay = delays[difficulty];
-
       computerTimeoutRef.current = setTimeout(async () => {
         const computerGame = new Chess(fen);
         try {
           const service = getStockfishService();
-          const analysis = await service.analyze(fen, {
-            difficulty,
-            searchMode: 'time',
-            searchDepth: difficulty === 'easy' ? 8 : difficulty === 'medium' ? 12 : 16,
-            moveTimeMs: difficulty === 'easy' ? 250 : difficulty === 'medium' ? 700 : 1200,
-          });
+          const analysis = await service.analyze(fen, computerAnalyzeOptions(difficulty));
 
           if (!analysis.bestMove || analysis.bestMove === '(none)') {
             setEngineError('Computer engine did not return a legal move.');
@@ -126,7 +130,7 @@ export function useChessGame() {
         } finally {
           setIsComputerThinking(false);
         }
-      }, delay);
+      }, COMPUTER_ENGINE_PRESETS[difficulty].delayMs);
     },
     [dispatch, gameState.difficulty, checkGameEnd, playMoveOutcome],
   );

@@ -36,6 +36,7 @@ const MoveList: React.FC<MoveListProps> = ({ moves }) => {
 
   return (
     <Paper
+      data-testid="move-list"
       elevation={2}
       sx={{
         flex: 1,

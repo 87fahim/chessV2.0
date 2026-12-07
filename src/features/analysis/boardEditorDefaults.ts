@@ -6,7 +6,7 @@ import type {
   PositionSnapshot,
 } from './boardEditorTypes';
 import { MAX_MOVE_TIME_MS, MAX_SEARCH_DEPTH } from './boardEditorTypes';
-import type { AnalysisResult } from './stockfishService';
+import type { AnalysisResult } from '../../services/stockfishClient';
 
 export const DEFAULT_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 export const DEFAULT_CASTLING: CastlingRights = { K: true, Q: true, k: true, q: true };
